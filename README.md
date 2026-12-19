@@ -15,7 +15,6 @@ Herramienta para **ISOs de PSP (UMD)**, disponible para **Android (APK)** y **Wi
 - [Las cuatro acciones al abrir un ISO o CSO](#las-cuatro-acciones-al-abrir-un-iso-o-cso)
 - [Ajustes](#ajustes)
 - [Preguntas frecuentes](#preguntas-frecuentes)
-- [Compilar (para colaboradores)](#compilar-para-colaboradores)
 - [Política y propósito](#política-y-propósito)
 
 ---
@@ -157,38 +156,6 @@ Porque no hay ningún cambio que aplicar: generar esa copia sería idéntica, by
 
 **¿Necesito crear siempre un ISO para jugar?**
 No. PPSSPP puede abrir un `.cso` directamente, o jugar desde la carpeta de archivos ya extraída. Crea el ISO completo solo si otra herramienta o tu consola lo necesita en ese formato; para lo demás, usa **Extraer todo**.
-
----
-
-## Compilar (para colaboradores)
-
-El workflow de GitHub Actions compila el APK sin firmar (depuración) si no hay claves configuradas. Para generar un APK firmado de verdad, añade estos secretos en **Settings → Secrets and variables → Actions** del repositorio:
-
-| Secreto | Contenido |
-|---|---|
-| `ANDROID_KEYSTORE_BASE64` | Tu keystore `.jks`/`.keystore` codificado en Base64 |
-| `ANDROID_KEYSTORE_PASSWORD` | Contraseña del keystore |
-| `ANDROID_KEY_ALIAS` | Alias de la clave |
-| `ANDROID_KEY_PASSWORD` | Contraseña de la clave |
-
-Si faltan, el workflow compila igualmente un APK de depuración sin firmar, como antes.
-
-### Releases automáticos
-
-El workflow publica solo un **release** con el APK y el EXE cuando termina de compilar. La versión sale siempre de `desktop/package.json` (hoy **1.5.1**): para sacar una versión nueva, cámbiala ahí y en `package.json`.
-
-- **Desde la pestaña Actions:** *Build Android + Windows → Run workflow*. Desmarca *Publicar un release* si solo quieres los archivos como artefactos.
-- **Con una etiqueta:** `git tag v1.5.1 && git push origin v1.5.1` compila y publica `v1.5.1`. Si la etiqueta no coincide con la versión de `desktop/package.json`, el workflow se detiene con un aviso.
-
-El release se titula `UMD GEN PSP v1.5.1` y su descripción solo lista las descargas (Android y Windows). Los archivos se muestran como `UMD GEN PSP v1.5.1.apk` y `UMD GEN PSP v1.5.1.exe`; GitHub no admite espacios en el nombre real, así que al descargarlos se guardan como `UMD-GEN-PSP_v1.5.1.apk` y `UMD-GEN-PSP_v1.5.1.exe`. Si el release de esa versión ya existe, se reemplazan sus archivos y su descripción. El APK lleva la misma versión (`versionName 1.5.1`).
-
-> No requiere configurar nada más: el job de release pide su propio permiso de escritura. Si tu organización bloquea los permisos de Actions, activa *Settings → Actions → General → Workflow permissions → Read and write permissions*.
-
-### Carpetas en Android
-
-En el APK, **Seleccionar carpeta del juego** y **Cambiar** (destino) abren el selector de carpetas del propio sistema («Usar esta carpeta»). La app no necesita el permiso «Acceso a todos los archivos»: solo accede a las carpetas que tú eliges, en el almacenamiento interno o en la tarjeta SD.
-
-Para leer y escribir en esas carpetas el APK incluye un plugin nativo (`android-src/FolderPlugin.java`) que el workflow copia al proyecto de Android al compilar. Si no has elegido destino, la app lo pide la primera vez que guardas.
 
 ---
 
