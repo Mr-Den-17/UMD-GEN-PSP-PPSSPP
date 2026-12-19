@@ -1,0 +1,1 @@
+{"name":"umd-gen-psp-desktop","version":"1.5.1","main":"main.js","author":"Pro Evolution Hub","devDependencies":{"electron":"33.2.0","electron-builder":"25.1.8"},"build":{"appId":"com.umdgen.psp.desktop","productName":"UMD GEN PSP","files":["main.js","index.html","icon.png"],"win":{"icon":"icon.png","target":"portable","artifactName":"UMD-GEN-PSP_v${version}.${ext}"}}}
