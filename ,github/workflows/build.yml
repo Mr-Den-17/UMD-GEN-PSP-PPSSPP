@@ -1,0 +1,115 @@
+name: Build Android + Windows
+on:
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publicar un release en GitHub al terminar'
+        required: false
+        type: boolean
+        default: true
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 17 }
+      - run: |
+          npm install
+          mkdir www
+          cp index.html www/
+          npx cap add android
+          VER=$(node -p "require('./desktop/package.json').version")
+          IFS=. read -r MA MI PA <<< "$VER"
+          sed -i "s/versionCode 1/versionCode $((MA*10000 + MI*100 + PA))/; s/versionName \"1.0\"/versionName \"$VER\"/" android/app/build.gradle
+          grep -q "versionName \"$VER\"" android/app/build.gradle
+          cp -r android-res/. android/app/src/main/res/
+          mkdir -p android/app/src/main/java/com/umdgen/psp
+          cp android-src/*.java android/app/src/main/java/com/umdgen/psp/
+          grep -q FolderPlugin android/app/src/main/java/com/umdgen/psp/MainActivity.java
+          npx cap sync android
+      - name: Firmar y compilar el APK
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -n "$ANDROID_KEYSTORE_BASE64" ]; then
+            echo "$ANDROID_KEYSTORE_BASE64" | base64 -d > android/keystore.jks
+            cd android
+            ./gradlew assembleRelease --no-daemon \
+              -Pandroid.injected.signing.store.file="$PWD/keystore.jks" \
+              -Pandroid.injected.signing.store.password="$ANDROID_KEYSTORE_PASSWORD" \
+              -Pandroid.injected.signing.key.alias="$ANDROID_KEY_ALIAS" \
+              -Pandroid.injected.signing.key.password="$ANDROID_KEY_PASSWORD"
+            echo "OUT=app/build/outputs/apk/release/*.apk" >> "$GITHUB_ENV"
+          else
+            cd android && ./gradlew assembleDebug --no-daemon
+            echo "OUT=app/build/outputs/apk/debug/*.apk" >> "$GITHUB_ENV"
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-apk
+          path: android/${{ env.OUT }}
+          if-no-files-found: error
+  windows:
+    runs-on: windows-latest
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 20 }
+      - run: |
+          cp index.html desktop/
+          cd desktop && npm install && npx electron-builder --win portable --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-exe
+          path: desktop/dist/*.exe
+          if-no-files-found: error
+  release:
+    needs: [android, windows]
+    if: ${{ github.event_name == 'push' || inputs.publish }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - name: Publicar release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          VER=$(node -p "require('./desktop/package.json').version")
+          if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "v${VER}" ]; then
+            echo "::error::La etiqueta $GITHUB_REF_NAME no coincide con la versión $VER de desktop/package.json. Sube la versión antes de etiquetar."
+            exit 1
+          fi
+          NAME="UMD GEN PSP"
+          mkdir -p out
+          cp artifacts/android-apk/*.apk "out/UMD-GEN-PSP_v${VER}.apk"
+          cp artifacts/windows-exe/*.exe "out/UMD-GEN-PSP_v${VER}.exe"
+          APK="out/UMD-GEN-PSP_v${VER}.apk#${NAME} v${VER}.apk"
+          EXE="out/UMD-GEN-PSP_v${VER}.exe#${NAME} v${VER}.exe"
+          cat > notes.md <<NOTES
+          ## Descargas
+
+          - **Android:** ${NAME} v${VER}.apk — instálalo en tu teléfono o tablet Android.
+          - **Windows:** ${NAME} v${VER}.exe — versión portátil para PC: no necesita instalación, ábrela con doble clic.
+          NOTES
+          ls -l out
+          if gh release view "v${VER}" >/dev/null 2>&1; then
+            gh release upload "v${VER}" "$APK" "$EXE" --clobber
+            gh release edit "v${VER}" --title "${NAME} v${VER}" --notes-file notes.md
+          else
+            gh release create "v${VER}" "$APK" "$EXE" --title "${NAME} v${VER}" --notes-file notes.md --target "$GITHUB_SHA"
+          fi
