@@ -21,7 +21,7 @@ Herramienta para **ISOs de PSP (UMD)**, disponible para **Android (APK)** y **Wi
 
 ## Descargas
 
-Ve a la sección **Releases** del repositorio y descarga el archivo de tu plataforma:
+Descarga el archivo de tu plataforma desde la sección **Releases**:
 
 | Plataforma | Archivo | Cómo usarlo |
 |---|---|---|
@@ -82,7 +82,7 @@ Al revés: con un CSO cargado, lo natural es crear el ISO descomprimido; crear "
 
 <img src="docs/img/04-elegir-juego.png" width="320">
 
-Si la carpeta elegida contiene uno o varios juegos (sueltos o en subcarpetas), aparecen listados aquí junto con su carátula (`ICON0.PNG`) y su ruta. Si a alguno le falta `UMD_DATA.BIN`, la herramienta lo crea automáticamente; si ese archivo parece pertenecer a otro juego distinto, se muestra un aviso, pero igualmente puedes elegirlo.
+Si la carpeta elegida contiene uno o varios juegos (sueltos o en subcarpetas), aparecen listados aquí junto con su carátula (`ICON0.PNG`) y su ruta. La herramienta no inventa ni añade ningún `UMD_DATA.BIN`: si el juego lo trae, lo incluye tal cual; si no lo trae, la imagen se crea sin él (PPSSPP y la PSP con firmware personalizado arrancan los juegos por su `PARAM.SFO`). Si el archivo existente parece pertenecer a otro juego distinto, se muestra un aviso, pero igualmente puedes elegirlo.
 
 ### 5. Archivos del juego
 
@@ -157,6 +157,15 @@ Porque no hay ningún cambio que aplicar: generar esa copia sería idéntica, by
 **¿Necesito crear siempre un ISO para jugar?**
 No. PPSSPP puede abrir un `.cso` directamente, o jugar desde la carpeta de archivos ya extraída. Crea el ISO completo solo si otra herramienta o tu consola lo necesita en ese formato; para lo demás, usa **Extraer todo**.
 
+**¿Qué tan rápida es la compresión?**
+La herramienta aprovecha varios núcleos del procesador a la vez y escribe el archivo en una sola pasada, además de comprobar el resultado en paralelo. En un teléfono o un PC con varios núcleos el proceso es mucho más rápido que antes. El archivo que se obtiene es un CSO o una ISO estándar, reconocida por PPSSPP y por la PSP. Mientras comprime, deja la app abierta y la pantalla encendida: el teléfono puede frenar el proceso si la app pasa a segundo plano.
+
+**¿Qué permisos necesita en Android?**
+Ninguno de almacenamiento. Al pulsar **Seleccionar carpeta del juego** o **Cambiar** (destino) se abre el selector de carpetas de Android («Usar esta carpeta») y la app solo accede a las carpetas que tú elijas, en el almacenamiento interno o en la tarjeta SD. Si no has elegido destino, te lo pide la primera vez que guardas. En Android 11 o superior el sistema no deja elegir como destino la raíz del almacenamiento ni `Download`: usa una subcarpeta.
+
+**¿Se añade un `UMD_DATA.BIN` si el juego no lo tiene?**
+No. La herramienta incluye el `UMD_DATA.BIN` solo si ya está en la carpeta del juego, y no crea uno nuevo. PPSSPP y la PSP con firmware personalizado arrancan los juegos por su `PARAM.SFO`.
+
 ---
 
 ## Política y propósito
@@ -176,4 +185,4 @@ Gracias por ser parte de esto y por mantener vivo el espíritu del modding libre
 
 ---
 
-*Última actualización de la herramienta: 17 de diciembre de 2026.*
+*Última actualización de la herramienta: 19 de diciembre de 2026.*

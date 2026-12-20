@@ -22,6 +22,7 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 import org.json.JSONArray;
 
 import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -52,7 +53,24 @@ public class FolderPlugin extends Plugin {
 
     /** "uriDelArbol|ruta/relativa" -> id del documento (se llena al escanear). */
     private final Map<String, String> ids = new ConcurrentHashMap<>();
-    private final Map<Integer, OutputStream> outs = new ConcurrentHashMap<>();
+    private final Map<Integer, Out> outs = new ConcurrentHashMap<>();
+
+    /** Archivo de salida abierto: con descriptor (permite escribir en cualquier posición) o, si el proveedor no lo admite, un flujo secuencial. */
+    private static final class Out {
+        final ParcelFileDescriptor pfd;
+        final FileChannel ch;
+        final OutputStream os;
+
+        Out(ParcelFileDescriptor pfd, FileChannel ch, OutputStream os) {
+            this.pfd = pfd;
+            this.ch = ch;
+            this.os = os;
+        }
+
+        boolean seekable() {
+            return ch != null;
+        }
+    }
     private final AtomicInteger nextId = new AtomicInteger(1);
 
     // ------------------------------------------------------------------ elegir carpeta
@@ -258,12 +276,12 @@ public class FolderPlugin extends Plugin {
                 }
             }
             ids.put(tree + "|" + joinPath(parts), DocumentsContract.getDocumentId(fileUri));
-            OutputStream os = cr.openOutputStream(fileUri, "wt");
-            if (os == null) throw new IOException("No se pudo abrir " + fname + " para escribir");
+            Out out = openOut(cr, fileUri, fname);
             int h = nextId.getAndIncrement();
-            outs.put(h, os);
+            outs.put(h, out);
             JSObject o = new JSObject();
             o.put("id", h);
+            o.put("seekable", out.seekable());
             call.resolve(o);
         } catch (Exception e) {
             call.reject("No se pudo crear el archivo: " + e.getMessage());
@@ -273,13 +291,43 @@ public class FolderPlugin extends Plugin {
     @PluginMethod
     public void write(PluginCall call) {
         try {
-            OutputStream os = outs.get(call.getData().optInt("id", -1));
+            Out out = outs.get(call.getData().optInt("id", -1));
             String data = call.getString("data");
-            if (os == null || data == null) {
+            if (out == null || data == null) {
                 call.reject("Archivo de destino no abierto");
                 return;
             }
-            os.write(Base64.decode(data, Base64.DEFAULT));
+            byte[] b = Base64.decode(data, Base64.DEFAULT);
+            if (out.ch != null) {
+                ByteBuffer bb = ByteBuffer.wrap(b);
+                while (bb.hasRemaining()) out.ch.write(bb);
+            } else {
+                out.os.write(b);
+            }
+            call.resolve();
+        } catch (Exception e) {
+            call.reject("No se pudo escribir: " + e.getMessage());
+        }
+    }
+
+    /** Escribe en una posición concreta (sin mover la posición de escritura normal): se usa para rellenar el índice del CSO al final. */
+    @PluginMethod
+    public void writeAt(PluginCall call) {
+        try {
+            Out out = outs.get(call.getData().optInt("id", -1));
+            String data = call.getString("data");
+            long offset = call.getData().optLong("offset", -1L);
+            if (out == null || data == null || offset < 0) {
+                call.reject("Archivo de destino no abierto");
+                return;
+            }
+            if (out.ch == null) {
+                call.reject("Este destino no permite escribir en una posición concreta");
+                return;
+            }
+            ByteBuffer bb = ByteBuffer.wrap(Base64.decode(data, Base64.DEFAULT));
+            long p = offset;
+            while (bb.hasRemaining()) p += out.ch.write(bb, p);
             call.resolve();
         } catch (Exception e) {
             call.reject("No se pudo escribir: " + e.getMessage());
@@ -289,10 +337,14 @@ public class FolderPlugin extends Plugin {
     @PluginMethod
     public void close(PluginCall call) {
         try {
-            OutputStream os = outs.remove(call.getData().optInt("id", -1));
-            if (os != null) {
-                os.flush();
-                os.close();
+            Out out = outs.remove(call.getData().optInt("id", -1));
+            if (out != null) {
+                if (out.os != null) {
+                    out.os.flush();
+                    out.os.close();
+                }
+                // Solo se cierra el descriptor (él es el dueño); el canal se libera con él
+                if (out.pfd != null) out.pfd.close();
             }
             call.resolve();
         } catch (Exception e) {
@@ -376,6 +428,23 @@ public class FolderPlugin extends Plugin {
     }
 
     // ------------------------------------------------------------------ utilidades
+
+    private Out openOut(ContentResolver cr, Uri uri, String fname) throws IOException {
+        ParcelFileDescriptor pfd = null;
+        try {
+            pfd = cr.openFileDescriptor(uri, "rwt");
+            if (pfd != null) {
+                FileChannel ch = new FileOutputStream(pfd.getFileDescriptor()).getChannel();
+                ch.position(); // lanza una excepción si el destino no admite posicionarse (tuberías)
+                return new Out(pfd, ch, null);
+            }
+        } catch (Exception e) {
+            if (pfd != null) closeQuietly(pfd);
+        }
+        OutputStream os = cr.openOutputStream(uri, "wt");
+        if (os == null) throw new IOException("No se pudo abrir " + fname + " para escribir");
+        return new Out(null, null, os);
+    }
 
     private String docIdFor(ContentResolver cr, Uri tree, String path) {
         String key = tree + "|" + path;
